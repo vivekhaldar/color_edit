@@ -1,10 +1,10 @@
-from moviepy.editor import *
+from moviepy import ColorClip, VideoFileClip, concatenate_videoclips
 from moviepy.audio.AudioClip import AudioClip
 import numpy as np
 import os
 import pytest
 
-from color_edit import color_edit, find_speaking
+from color_edit import color_edit, find_speaking, ensure_clip_matches_source_geometry
 
 
 DEFAULT_WIDTH = 1920
@@ -170,3 +170,52 @@ def test_find_speaking():
 
     os.remove(TEST_OUTPUT_FILE)
 
+
+def _audio_profile_with_gap(duration, silence_duration=0.4, amplitude=0.01):
+    def make_audio(t):
+        if isinstance(t, np.ndarray):
+            speaking = (t >= silence_duration) & (t <= (duration - silence_duration))
+            return np.where(speaking, amplitude, 0.0)
+        return amplitude if silence_duration <= t <= (duration - silence_duration) else 0.0
+
+    return make_audio
+
+
+@pytest.mark.parametrize("frame_size,fps", [((320, 180), 24), ((640, 360), 30)])
+def test_color_edit_preserves_resolution(frame_size, fps):
+    test_clip = generate_color_sequence_video(
+        [(BLUE, 0.5), (GREEN, 0.5), (WHITE, 0.5)], size=frame_size
+    ).with_fps(fps)
+
+    edited_clip, _ = color_edit(test_clip)
+
+    assert tuple(edited_clip.size) == frame_size
+    assert edited_clip.fps == fps
+
+
+@pytest.mark.parametrize("frame_size,fps", [((320, 180), 24), ((640, 360), 30)])
+def test_find_speaking_preserves_resolution(frame_size, fps):
+    base_clip = ColorClip(size=frame_size, color=BLUE, duration=2).with_fps(fps)
+    audio = AudioClip(
+        _audio_profile_with_gap(base_clip.duration),
+        duration=base_clip.duration,
+        fps=44100,
+    )
+    base_clip = base_clip.with_audio(audio)
+
+    output_clip, _ = find_speaking(
+        base_clip, base_clip.audio.fps, volume_threshold=0.0005, window_size=0.5
+    )
+
+    assert tuple(output_clip.size) == frame_size
+    assert output_clip.fps == fps
+
+
+def test_ensure_clip_matches_source_geometry_adjusts_size_and_fps():
+    source_clip = ColorClip(size=(854, 480), color=WHITE, duration=1).with_fps(25)
+    target_clip = ColorClip(size=(320, 180), color=WHITE, duration=1)
+
+    adjusted_clip = ensure_clip_matches_source_geometry(target_clip, source_clip)
+
+    assert tuple(adjusted_clip.size) == (854, 480)
+    assert adjusted_clip.fps == 25

@@ -117,6 +117,26 @@ def extract_intervals(frame_markers, fps):
     return keep_intervals
 
 
+def ensure_clip_matches_source_geometry(clip, reference_clip):
+    """
+    Ensure the processed clip preserves the source clip's resolution and fps.
+    """
+    if clip is None:
+        return clip
+
+    reference_size = getattr(reference_clip, "size", None)
+    clip_size = getattr(clip, "size", None)
+    if reference_size and clip_size and tuple(clip_size) != tuple(reference_size):
+        clip = clip.resized(new_size=tuple(reference_size))
+
+    reference_fps = getattr(reference_clip, "fps", None)
+    clip_fps = getattr(clip, "fps", None)
+    if reference_fps and clip_fps != reference_fps:
+        clip = clip.with_fps(reference_fps)
+
+    return clip
+
+
 def color_edit(vid_file_clip):
     print("---- Looking for color coded editing clips... -----")
 
@@ -126,7 +146,14 @@ def color_edit(vid_file_clip):
     keep_clips = [
         vid_file_clip.subclipped(start, end) for [start, end] in intervals_to_keep
     ]
-    color_edited_video = concatenate_videoclips(keep_clips)
+    if keep_clips:
+        color_edited_video = concatenate_videoclips(keep_clips)
+    else:
+        color_edited_video = vid_file_clip
+
+    color_edited_video = ensure_clip_matches_source_geometry(
+        color_edited_video, vid_file_clip
+    )
     end = timer()
 
     color_edit_time = timedelta(seconds=end - start)
@@ -191,7 +218,12 @@ def find_speaking(input_clip, input_audio_fps, volume_threshold=0.005, window_si
     speaking_clips = [
         input_clip.subclipped(start, end) for [start, end] in speaking_intervals
     ]
-    final_video = concatenate_videoclips(speaking_clips)
+    if speaking_clips:
+        final_video = concatenate_videoclips(speaking_clips)
+    else:
+        final_video = input_clip
+
+    final_video = ensure_clip_matches_source_geometry(final_video, input_clip)
     end = timer()
 
     speaking_detection_time = timedelta(seconds=end - start)
